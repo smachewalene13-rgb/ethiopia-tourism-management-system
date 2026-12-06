@@ -132,8 +132,12 @@ export default function Footer() {
                 </>
               )}
               <li>Addis Ababa, Ethiopia</li>
-              <li>support@travivu-ethiopia.com</li>
-              <li>+251 11 555 0190</li>
+              <li>
+                <a href="mailto:smachewalene13@gmail.com">smachewalene13@gmail.com</a>
+              </li>
+              <li>
+                <a href="tel:+251940039167">+251940039167</a>
+              </li>
             </ul>
           </div>
         </div>
