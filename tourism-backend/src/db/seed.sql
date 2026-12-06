@@ -109,3 +109,16 @@ INSERT INTO transport_routes (destination_id, title, vehicle_type, origin, dropo
 -- 12. Sample Transport Booking
 INSERT INTO transport_bookings (user_id, route_id, travel_date, passengers, pickup_location, total_price, status) VALUES
   (4, 1, CURRENT_DATE + INTERVAL '14 days', 2, 'Lalibela Airport Terminal', 3600.00, 'confirmed');
+
+-- 13. Sample Saved Wishlist Favorites (Simien Mountains Trek & Lodge)
+INSERT INTO wishlist_items (user_id, item_type, item_id) VALUES
+  (4, 'package', 2),
+  (4, 'hotel', 2)
+ON CONFLICT (user_id, item_type, item_id) DO NOTHING;
+
+-- 14. Sample Custom Private Tour Requests
+INSERT INTO custom_tour_requests
+  (user_id, destination_id, title, preferred_start, duration_days, guests, budget_etb, interests, notes, status, admin_quote_etb, admin_response, responded_at)
+VALUES
+  (4, 1, 'Private 6-Day Lalibela & Simien Photography Safari', CURRENT_DATE + INTERVAL '25 days', 6, 4, 85000.00, 'Cultural Heritage, Photography', 'Looking for an English/Amharic photography guide and private 4x4 transfers.', 'submitted', NULL, NULL, NULL),
+  (5, 5, 'Bale Mountains & Harenna Forest Wildlife Retreat', CURRENT_DATE + INTERVAL '35 days', 4, 2, 52000.00, 'Wildlife & Nature, Highland Trekking', 'Prefer quiet mountain eco-lodge accommodation with Sanetti Plateau excursion.', 'quoted', 49500.00, 'Includes private 4x4, Bale eco-lodge full board, and wildlife ranger.', now());
