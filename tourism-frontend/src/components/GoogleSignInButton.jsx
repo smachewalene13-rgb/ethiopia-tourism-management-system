@@ -141,22 +141,6 @@ export default function GoogleSignInButton({ onError }) {
 
           {showSandboxChooser && (
             <div className="inline-panel" style={{ marginTop: 12 }}>
-              <div style={{ fontSize: '0.82rem', color: 'var(--muted)', marginBottom: 10 }}>
-                {t('auth.googleSandboxHint')}
-              </div>
-
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                style={{ width: '100%', marginBottom: 10 }}
-                disabled={busy}
-                onClick={() =>
-                  completeGoogleAuth({ email: 'sara@tourism.com', full_name: 'Sara Ahmed' })
-                }
-              >
-                {t('auth.googleDemoSara')}
-              </button>
-
               <div className="form-group" style={{ marginBottom: 8 }}>
                 <input
                   className="form-control"
