@@ -4,6 +4,72 @@ const env = require('../config/env');
 const AppError = require('../utils/AppError');
 const { notifyUser } = require('./notifications.service');
 
+const MAX_OTP_ATTEMPTS = 5;
+
+function normalizeEthiopianPhone(rawPhone) {
+  const cleaned = String(rawPhone || '').replace(/[\s\-()]/g, '');
+  let local9 = '';
+  if (/^\+251[79]\d{8}$/.test(cleaned)) {
+    local9 = cleaned.slice(4);
+  } else if (/^251[79]\d{8}$/.test(cleaned)) {
+    local9 = cleaned.slice(3);
+  } else if (/^0[79]\d{8}$/.test(cleaned)) {
+    local9 = cleaned.slice(1);
+  } else if (/^[79]\d{8}$/.test(cleaned)) {
+    local9 = cleaned;
+  } else {
+    throw new AppError(
+      'Enter a valid Ethiopian Telebirr number (e.g. +251911000000 or 0911000000)',
+      400
+    );
+  }
+  return `+251${local9}`;
+}
+
+function maskPhone(phone) {
+  if (!phone || phone.length < 8) return phone || '';
+  return `${phone.slice(0, 5)}****${phone.slice(-4)}`;
+}
+
+function hashOtp(scopeKey, code) {
+  return crypto.createHash('sha256').update(`${scopeKey}:${String(code).trim()}`).digest('hex');
+}
+
+async function assertValidOtp({
+  otpHash,
+  expiresAt,
+  attempts,
+  providedOtp,
+  scopeKey,
+  onAttemptFail,
+}) {
+  if (!otpHash) {
+    throw new AppError('Please request a Telebirr mobile permission code first', 400);
+  }
+  if (!expiresAt || new Date(expiresAt) <= new Date()) {
+    throw new AppError('Telebirr approval code has expired. Please request a new code.', 400);
+  }
+  if (Number(attempts || 0) >= MAX_OTP_ATTEMPTS) {
+    throw new AppError(
+      'Too many invalid Telebirr verification attempts. Please request a new code.',
+      429
+    );
+  }
+
+  const trimmed = String(providedOtp || '').trim();
+  if (!/^\d{6}$/.test(trimmed)) {
+    await onAttemptFail();
+    throw new AppError('Enter the 6-digit Telebirr approval code sent to your phone', 401);
+  }
+
+  const expectedBuf = Buffer.from(otpHash, 'hex');
+  const actualBuf = Buffer.from(hashOtp(scopeKey, trimmed), 'hex');
+  if (expectedBuf.length !== actualBuf.length || !crypto.timingSafeEqual(expectedBuf, actualBuf)) {
+    await onAttemptFail();
+    throw new AppError('Invalid Telebirr approval code', 401);
+  }
+}
+
 /**
  * Shared transactional finalizer used by both gateway webhook callbacks and manual verification.
  */
@@ -27,7 +93,13 @@ async function finalizeGatewayPayment(client, payment, outcome) {
   }
 
   const paidRes = await client.query(
-    `UPDATE payments SET status = 'paid', paid_at = now() WHERE id = $1 RETURNING *`,
+    `UPDATE payments
+     SET status = 'paid',
+         paid_at = now(),
+         otp_hash = NULL,
+         otp_verified_at = CASE WHEN otp_hash IS NOT NULL THEN now() ELSE otp_verified_at END
+     WHERE id = $1
+     RETURNING *`,
     [payment.id]
   );
   const bookingRes = await client.query(
@@ -221,7 +293,17 @@ exports.initiateGateway = async (userId, { booking_id, gateway }) => {
 
 exports.getByTxRef = async (txRef, requester) => {
   const { rows } = await db.query(
-    `SELECT pay.*,
+    `SELECT pay.id,
+            pay.booking_id,
+            pay.amount,
+            pay.method,
+            pay.status,
+            pay.transaction_ref,
+            pay.mobile_phone,
+            pay.otp_expires_at,
+            pay.otp_verified_at,
+            (pay.otp_hash IS NOT NULL) AS otp_requested,
+            pay.paid_at,
             b.user_id,
             b.guests,
             b.total_price,
@@ -252,7 +334,62 @@ exports.getByTxRef = async (txRef, requester) => {
   return record;
 };
 
-exports.verifyGateway = async (txRef, requester, { action = 'paid' } = {}) => {
+exports.requestTelebirrOtp = async (txRef, requester, { phone }) => {
+  const normalizedPhone = normalizeEthiopianPhone(phone);
+
+  const { rows } = await db.query(
+    `SELECT pay.*, b.user_id
+     FROM payments pay
+     JOIN bookings b ON b.id = pay.booking_id
+     WHERE pay.transaction_ref = $1`,
+    [txRef]
+  );
+  const payment = rows[0];
+  if (!payment) {
+    throw new AppError('Payment transaction not found', 404);
+  }
+  if (requester.role !== 'admin' && payment.user_id !== requester.id) {
+    throw new AppError('Access denied', 403);
+  }
+  if (payment.status !== 'pending') {
+    throw new AppError(`Payment is already '${payment.status}'`, 409);
+  }
+
+  const otpCode = String(crypto.randomInt(100000, 1000000));
+  const otpDigest = hashOtp(txRef, otpCode);
+
+  const updated = await db.query(
+    `UPDATE payments
+     SET mobile_phone = $1,
+         otp_hash = $2,
+         otp_expires_at = now() + INTERVAL '5 minutes',
+         otp_attempts = 0,
+         otp_verified_at = NULL
+     WHERE id = $3
+     RETURNING otp_expires_at`,
+    [normalizedPhone, otpDigest, payment.id]
+  );
+
+  await notifyUser({
+    userId: payment.user_id,
+    category: 'payment',
+    subject: `Telebirr Permission Request (${txRef})`,
+    message: `Approve Telebirr payment of ${Number(payment.amount).toFixed(2)} ETB with verification code ${otpCode}. Expires in 5 minutes.`,
+    channels: ['sms'],
+    phoneOverride: normalizedPhone,
+    metadata: { booking_id: payment.booking_id, transaction_ref: txRef },
+  });
+
+  return {
+    message: `Telebirr approval prompt sent to ${maskPhone(normalizedPhone)}.`,
+    phone: normalizedPhone,
+    masked_phone: maskPhone(normalizedPhone),
+    expires_at: updated.rows[0].otp_expires_at,
+    ...(env.nodeEnv !== 'production' ? { dev_otp: otpCode } : {}),
+  };
+};
+
+exports.verifyGateway = async (txRef, requester, { action = 'paid', otp_code } = {}) => {
   let outcome = action === 'failed' ? 'failed' : 'paid';
 
   // When live Chapa secret key is present, verify directly against Chapa API
@@ -271,6 +408,7 @@ exports.verifyGateway = async (txRef, requester, { action = 'paid' } = {}) => {
   }
 
   const client = await db.getClient();
+  let incrementAttemptPaymentId = null;
   try {
     await client.query('BEGIN');
 
@@ -292,6 +430,19 @@ exports.verifyGateway = async (txRef, requester, { action = 'paid' } = {}) => {
       throw new AppError('Access denied', 403);
     }
 
+    if (outcome === 'paid' && (payment.method === 'telebirr' || payment.otp_hash)) {
+      await assertValidOtp({
+        otpHash: payment.otp_hash,
+        expiresAt: payment.otp_expires_at,
+        attempts: payment.otp_attempts,
+        providedOtp: otp_code,
+        scopeKey: txRef,
+        onAttemptFail: () => {
+          incrementAttemptPaymentId = payment.id;
+        },
+      });
+    }
+
     const result = await finalizeGatewayPayment(client, payment, outcome);
     await client.query('COMMIT');
     if (result.payment.status === 'paid' && result.booking) {
@@ -306,6 +457,11 @@ exports.verifyGateway = async (txRef, requester, { action = 'paid' } = {}) => {
     return result;
   } catch (err) {
     await client.query('ROLLBACK');
+    if (incrementAttemptPaymentId) {
+      await db.query('UPDATE payments SET otp_attempts = otp_attempts + 1 WHERE id = $1', [
+        incrementAttemptPaymentId,
+      ]);
+    }
     throw err;
   } finally {
     client.release();
@@ -401,4 +557,138 @@ exports.listAllPayments = async () => {
      ORDER BY pay.id DESC`
   );
   return rows;
+};
+
+exports.requestMobileChallenge = async (userId, { target_type, target_id, phone }) => {
+  const normalizedPhone = normalizeEthiopianPhone(phone);
+  const table = target_type === 'hotel' ? 'hotel_bookings' : 'transport_bookings';
+  const label = target_type === 'hotel' ? 'Hotel Stay' : 'Transfer';
+
+  const { rows } = await db.query(`SELECT * FROM ${table} WHERE id = $1`, [target_id]);
+  const booking = rows[0];
+  if (!booking) {
+    throw new AppError(`${label} booking not found`, 404);
+  }
+  if (booking.user_id !== userId) {
+    throw new AppError('Access denied', 403);
+  }
+  if (booking.status !== 'pending') {
+    throw new AppError(`Cannot pay for a ${label.toLowerCase()} with status '${booking.status}'`, 409);
+  }
+
+  const otpCode = String(crypto.randomInt(100000, 1000000));
+  const scopeKey = `${target_type}:${target_id}:${normalizedPhone}`;
+  const otpDigest = hashOtp(scopeKey, otpCode);
+
+  await db.query(
+    `DELETE FROM telebirr_challenges
+     WHERE user_id = $1 AND target_type = $2 AND target_id = $3 AND verified_at IS NULL`,
+    [userId, target_type, target_id]
+  );
+
+  const inserted = await db.query(
+    `INSERT INTO telebirr_challenges
+       (user_id, target_type, target_id, mobile_phone, otp_hash, expires_at)
+     VALUES ($1, $2, $3, $4, $5, now() + INTERVAL '5 minutes')
+     RETURNING id, expires_at`,
+    [userId, target_type, target_id, normalizedPhone, otpDigest]
+  );
+
+  await notifyUser({
+    userId,
+    category: 'payment',
+    subject: `Telebirr ${label} #${target_id} Approval`,
+    message: `Approve Telebirr payment of ${Number(booking.total_price).toFixed(2)} ETB for ${label} #${target_id} using code ${otpCode}. Valid for 5 minutes.`,
+    channels: ['sms'],
+    phoneOverride: normalizedPhone,
+    metadata: { target_type, target_id },
+  });
+
+  return {
+    challenge_id: inserted.rows[0].id,
+    masked_phone: maskPhone(normalizedPhone),
+    phone: normalizedPhone,
+    expires_at: inserted.rows[0].expires_at,
+    ...(env.nodeEnv !== 'production' ? { dev_otp: otpCode } : {}),
+  };
+};
+
+exports.verifyMobileChallenge = async (userId, { challenge_id, otp_code }) => {
+  const client = await db.getClient();
+  let incrementAttemptChallengeId = null;
+  try {
+    await client.query('BEGIN');
+
+    const chRes = await client.query(
+      'SELECT * FROM telebirr_challenges WHERE id = $1 FOR UPDATE',
+      [challenge_id]
+    );
+    const challenge = chRes.rows[0];
+    if (!challenge) {
+      throw new AppError('Telebirr verification session not found', 404);
+    }
+    if (challenge.user_id !== userId) {
+      throw new AppError('Access denied', 403);
+    }
+    if (challenge.verified_at) {
+      throw new AppError('Telebirr challenge has already been verified', 409);
+    }
+
+    const scopeKey = `${challenge.target_type}:${challenge.target_id}:${challenge.mobile_phone}`;
+    await assertValidOtp({
+      otpHash: challenge.otp_hash,
+      expiresAt: challenge.expires_at,
+      attempts: challenge.attempts,
+      providedOtp: otp_code,
+      scopeKey,
+      onAttemptFail: () => {
+        incrementAttemptChallengeId = challenge.id;
+      },
+    });
+
+    const table = challenge.target_type === 'hotel' ? 'hotel_bookings' : 'transport_bookings';
+    const label = challenge.target_type === 'hotel' ? 'Hotel Stay' : 'Transfer';
+
+    const updatedBooking = await client.query(
+      `UPDATE ${table}
+       SET status = 'confirmed'
+       WHERE id = $1 AND user_id = $2 AND status = 'pending'
+       RETURNING *`,
+      [challenge.target_id, userId]
+    );
+
+    if (!updatedBooking.rows[0]) {
+      throw new AppError(`${label} booking is no longer pending`, 409);
+    }
+
+    await client.query('UPDATE telebirr_challenges SET verified_at = now() WHERE id = $1', [
+      challenge.id,
+    ]);
+
+    await client.query('COMMIT');
+
+    const booking = updatedBooking.rows[0];
+    await notifyUser({
+      userId,
+      category: 'payment',
+      subject: `Telebirr ${label} #${booking.id} Confirmed`,
+      message: `Telebirr mobile payment of ${Number(booking.total_price).toFixed(2)} ETB from ${maskPhone(challenge.mobile_phone)} succeeded.`,
+      metadata: { target_type: challenge.target_type, target_id: booking.id },
+    });
+
+    return {
+      target_type: challenge.target_type,
+      booking,
+    };
+  } catch (err) {
+    await client.query('ROLLBACK');
+    if (incrementAttemptChallengeId) {
+      await db.query('UPDATE telebirr_challenges SET attempts = attempts + 1 WHERE id = $1', [
+        incrementAttemptChallengeId,
+      ]);
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
 };

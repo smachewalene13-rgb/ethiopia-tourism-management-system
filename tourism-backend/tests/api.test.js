@@ -763,4 +763,116 @@ describe('Tourism Management System API (Stage 11 Integration & Security Suite)'
     });
     assert.equal(otherReceiptDenied.status, 403);
   });
+
+  it('enforces Telebirr mobile phone OTP permission before confirming tour or transfer payments', async () => {
+    const start = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
+    const end = new Date(Date.now() + 64 * 86400000).toISOString().slice(0, 10);
+    const sched = await request('/schedules', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ package_id: 1, start_date: start, end_date: end, available_seats: 3 }),
+    });
+    assert.equal(sched.status, 201);
+    createdScheduleIds.push(sched.body.id);
+
+    const book = await request('/bookings', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${touristToken}` },
+      body: JSON.stringify({ schedule_id: sched.body.id, guests: 1 }),
+    });
+    assert.equal(book.status, 201);
+
+    // 1. Initiate Telebirr payment
+    const initTb = await request('/payments/initiate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${touristToken}` },
+      body: JSON.stringify({ booking_id: book.body.id, gateway: 'telebirr' }),
+    });
+    assert.equal(initTb.status, 201);
+
+    // 2. Direct verify WITHOUT OTP must fail (400)
+    const missingOtpRes = await request(`/payments/verify/${initTb.body.tx_ref}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${touristToken}` },
+      body: JSON.stringify({ action: 'paid' }),
+    });
+    assert.equal(missingOtpRes.status, 400);
+
+    // 3. Invalid phone number must fail (400)
+    const badPhoneRes = await request(`/payments/request-otp/${initTb.body.tx_ref}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${touristToken}` },
+      body: JSON.stringify({ phone: '12345' }),
+    });
+    assert.equal(badPhoneRes.status, 400);
+
+    // 4. Valid Ethiopian phone requests 6-digit OTP
+    const otpReq = await request(`/payments/request-otp/${initTb.body.tx_ref}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${touristToken}` },
+      body: JSON.stringify({ phone: '0911223344' }),
+    });
+    assert.equal(otpReq.status, 200);
+    assert.equal(otpReq.body.phone, '+251911223344');
+    assert.match(otpReq.body.dev_otp, /^\d{6}$/);
+
+    // 5. Wrong OTP code must fail (401)
+    const wrongOtp = await request(`/payments/verify/${initTb.body.tx_ref}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${touristToken}` },
+      body: JSON.stringify({ action: 'paid', otp_code: '000000' }),
+    });
+    assert.equal(wrongOtp.status, 401);
+
+    // 6. Correct OTP verifies and confirms booking
+    const rightOtp = await request(`/payments/verify/${initTb.body.tx_ref}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${touristToken}` },
+      body: JSON.stringify({ action: 'paid', otp_code: otpReq.body.dev_otp }),
+    });
+    assert.equal(rightOtp.status, 200);
+    assert.equal(rightOtp.body.payment.status, 'paid');
+    assert.equal(rightOtp.body.booking.status, 'confirmed');
+
+    // 7. Mobile challenge flow on a transport transfer
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const tbBook = await request('/transport/bookings', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${touristToken}` },
+      body: JSON.stringify({
+        route_id: 1,
+        travel_date: tomorrow,
+        passengers: 1,
+        pickup_location: 'Skylight Hotel',
+      }),
+    });
+    assert.equal(tbBook.status, 201);
+
+    try {
+      const chReq = await request('/payments/mobile-otp', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${touristToken}` },
+        body: JSON.stringify({
+          target_type: 'transport',
+          target_id: tbBook.body.id,
+          phone: '+251922334455',
+        }),
+      });
+      assert.equal(chReq.status, 201);
+      assert.match(chReq.body.dev_otp, /^\d{6}$/);
+
+      const chVerify = await request('/payments/mobile-verify', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${touristToken}` },
+        body: JSON.stringify({
+          challenge_id: chReq.body.challenge_id,
+          otp_code: chReq.body.dev_otp,
+        }),
+      });
+      assert.equal(chVerify.status, 200);
+      assert.equal(chVerify.body.booking.status, 'confirmed');
+    } finally {
+      await db.query('DELETE FROM transport_bookings WHERE id = $1', [tbBook.body.id]);
+    }
+  });
 });

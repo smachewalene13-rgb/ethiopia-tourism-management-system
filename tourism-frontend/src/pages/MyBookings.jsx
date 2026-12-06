@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { bookingApi } from '../api/bookingApi';
 import { hotelApi } from '../api/hotelApi';
 import { transportApi } from '../api/transportApi';
+import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import Loader from '../components/Loader';
 import { formatDate, formatMoney, getTourismImage, handleImageFallback } from '../utils/media';
@@ -10,6 +11,7 @@ import { formatDate, formatMoney, getTourismImage, handleImageFallback } from '.
 export default function MyBookings() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { user } = useAuth();
   const { t, tStatus } = useLanguage();
 
   const [sectionTab, setSectionTab] = useState(() => {
@@ -72,21 +74,6 @@ export default function MyBookings() {
     loadBookings();
   }, []);
 
-  const handlePayHotel = async (id) => {
-    setError('');
-    setNotice('');
-    setSubmittingId(`h-${id}`);
-    try {
-      await hotelApi.payBooking(id);
-      setNotice(`Hotel stay #${id} confirmed!`);
-      await loadBookings();
-    } catch (err) {
-      setError(err.response?.data?.message || 'Could not confirm hotel stay');
-    } finally {
-      setSubmittingId(null);
-    }
-  };
-
   const handleCancelHotel = async (id) => {
     setError('');
     setNotice('');
@@ -97,21 +84,6 @@ export default function MyBookings() {
       await loadBookings();
     } catch (err) {
       setError(err.response?.data?.message || 'Could not cancel hotel stay');
-    } finally {
-      setSubmittingId(null);
-    }
-  };
-
-  const handlePayTransport = async (id) => {
-    setError('');
-    setNotice('');
-    setSubmittingId(`t-${id}`);
-    try {
-      await transportApi.payBooking(id);
-      setNotice(`Transfer #${id} confirmed!`);
-      await loadBookings();
-    } catch (err) {
-      setError(err.response?.data?.message || 'Could not confirm transfer');
     } finally {
       setSubmittingId(null);
     }
@@ -130,6 +102,181 @@ export default function MyBookings() {
     } finally {
       setSubmittingId(null);
     }
+  };
+
+  const [mobilePayTarget, setMobilePayTarget] = useState(null);
+  const [mobilePhone, setMobilePhone] = useState(() => user?.phone || '+2519');
+  const [mobileOtpSession, setMobileOtpSession] = useState(null);
+  const [mobileOtpCode, setMobileOtpCode] = useState('');
+
+  const openMobilePay = (type, id, amount) => {
+    if (mobilePayTarget?.type === type && mobilePayTarget?.id === id) {
+      setMobilePayTarget(null);
+      setMobileOtpSession(null);
+      setMobileOtpCode('');
+      return;
+    }
+    setError('');
+    setNotice('');
+    setMobilePayTarget({ type, id, amount });
+    setMobilePhone(user?.phone || '+2519');
+    setMobileOtpSession(null);
+    setMobileOtpCode('');
+  };
+
+  const handleRequestMobileOtp = async (e) => {
+    e.preventDefault();
+    if (!mobilePayTarget) return;
+    setError('');
+    setNotice('');
+    setSubmittingId(`otp-${mobilePayTarget.type}-${mobilePayTarget.id}`);
+    try {
+      const res = await bookingApi.requestMobileChallenge({
+        target_type: mobilePayTarget.type,
+        target_id: mobilePayTarget.id,
+        phone: mobilePhone,
+      });
+      setMobileOtpSession(res);
+      setMobilePhone(res.phone || mobilePhone);
+      setNotice(t('checkout.otpPromptSent', { phone: res.masked_phone }));
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not send Telebirr verification code');
+    } finally {
+      setSubmittingId(null);
+    }
+  };
+
+  const handleVerifyMobileOtp = async (e) => {
+    e.preventDefault();
+    if (!mobileOtpSession || !mobilePayTarget) return;
+    setError('');
+    setNotice('');
+    setSubmittingId(`verify-${mobilePayTarget.type}-${mobilePayTarget.id}`);
+    try {
+      await bookingApi.verifyMobileChallenge({
+        challenge_id: mobileOtpSession.challenge_id,
+        otp_code: mobileOtpCode.trim(),
+      });
+      const label = mobilePayTarget.type === 'hotel' ? 'Hotel stay' : 'Transfer';
+      setNotice(`${label} #${mobilePayTarget.id} confirmed via Telebirr!`);
+      setMobilePayTarget(null);
+      setMobileOtpSession(null);
+      setMobileOtpCode('');
+      await loadBookings();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Invalid Telebirr approval code');
+    } finally {
+      setSubmittingId(null);
+    }
+  };
+
+  const renderMobileApprovalBox = (type, id, amount) => {
+    if (mobilePayTarget?.type !== type || mobilePayTarget?.id !== id) return null;
+    const isSending = submittingId === `otp-${type}-${id}`;
+    const isVerifying = submittingId === `verify-${type}-${id}`;
+
+    return (
+      <div className="inline-panel" style={{ marginTop: 10 }}>
+        <strong style={{ display: 'block', marginBottom: 8, color: 'var(--navy)' }}>
+          {t('checkout.telebirrTitle')} — {formatMoney(amount)}
+        </strong>
+
+        <form onSubmit={handleRequestMobileOtp}>
+          <div className="form-group" style={{ marginBottom: 10 }}>
+            <label className="form-label" htmlFor={`mob-phone-${type}-${id}`}>
+              {t('checkout.telebirrPhone')}
+            </label>
+            <input
+              id={`mob-phone-${type}-${id}`}
+              className="form-control"
+              value={mobilePhone}
+              onChange={(e) => setMobilePhone(e.target.value)}
+              placeholder="+251911000000"
+              required
+            />
+            <small style={{ color: 'var(--muted)' }}>{t('checkout.phoneFormatHint')}</small>
+          </div>
+
+          {!mobileOtpSession && (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="submit" className="btn btn-primary btn-sm" disabled={isSending}>
+                {isSending ? t('checkout.sendingOtp') : t('checkout.sendOtpBtn')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setMobilePayTarget(null)}
+              >
+                {t('common.cancel')}
+              </button>
+            </div>
+          )}
+        </form>
+
+        {mobileOtpSession && (
+          <form onSubmit={handleVerifyMobileOtp} style={{ marginTop: 12 }}>
+            {mobileOtpSession.dev_otp && (
+              <div
+                style={{
+                  background: '#eff6ff',
+                  border: '1px solid #bfdbfe',
+                  color: '#1e3a8a',
+                  padding: '6px 10px',
+                  borderRadius: 6,
+                  marginBottom: 10,
+                  fontSize: '0.84rem',
+                }}
+              >
+                {t('checkout.devOtpHint')} <strong>{mobileOtpSession.dev_otp}</strong>
+              </div>
+            )}
+
+            <div className="form-group" style={{ marginBottom: 10 }}>
+              <label className="form-label" htmlFor={`mob-otp-${type}-${id}`}>
+                {t('checkout.otpInputLabel')}
+              </label>
+              <input
+                id={`mob-otp-${type}-${id}`}
+                inputMode="numeric"
+                maxLength={6}
+                className="form-control"
+                value={mobileOtpCode}
+                onChange={(e) => setMobileOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder={t('checkout.otpPlaceholder')}
+                required
+              />
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={isVerifying || mobileOtpCode.length !== 6}
+              >
+                {isVerifying
+                  ? t('checkout.authorizing')
+                  : t('checkout.confirmOtpPay', { amount: formatMoney(amount) })}
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={isSending}
+                onClick={handleRequestMobileOtp}
+              >
+                {t('checkout.resendOtp')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setMobilePayTarget(null)}
+              >
+                {t('common.cancel')}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    );
   };
 
   const stats = useMemo(() => {
@@ -782,7 +929,7 @@ export default function MyBookings() {
                         type="button"
                         className="btn btn-primary btn-sm"
                         disabled={submittingId === `h-${hb.id}`}
-                        onClick={() => handlePayHotel(hb.id)}
+                        onClick={() => openMobilePay('hotel', hb.id, hb.total_price)}
                       >
                         {t('hotels.confirmPayStay')}
                       </button>
@@ -801,6 +948,7 @@ export default function MyBookings() {
                         </button>
                       )}
                   </div>
+                  {renderMobileApprovalBox('hotel', hb.id, hb.total_price)}
                 </div>
               </article>
             ))}
@@ -889,7 +1037,7 @@ export default function MyBookings() {
                         type="button"
                         className="btn btn-primary btn-sm"
                         disabled={submittingId === `t-${tb.id}`}
-                        onClick={() => handlePayTransport(tb.id)}
+                        onClick={() => openMobilePay('transport', tb.id, tb.total_price)}
                       >
                         {t('transport.confirmPayTransfer')}
                       </button>
@@ -908,6 +1056,7 @@ export default function MyBookings() {
                         </button>
                       )}
                   </div>
+                  {renderMobileApprovalBox('transport', tb.id, tb.total_price)}
                 </div>
               </article>
             ))}

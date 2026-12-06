@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { bookingApi } from '../api/bookingApi';
+import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import Loader from '../components/Loader';
 import { formatDate, formatMoney } from '../utils/media';
@@ -9,30 +10,61 @@ const CHAPA_OPTIONS = ['Telebirr', 'CBE Birr', 'Amole', 'Visa / Mastercard'];
 
 export default function CheckoutGateway() {
   const { txRef } = useParams();
+  const { user } = useAuth();
   const { t, tStatus } = useLanguage();
 
   const [tx, setTx] = useState(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [requestingOtp, setRequestingOtp] = useState(false);
   const [error, setError] = useState('');
-  const [phone, setPhone] = useState('+251 9');
+  const [notice, setNotice] = useState('');
+  const [phone, setPhone] = useState(() => user?.phone || '+2519');
   const [channel, setChannel] = useState('Telebirr');
+  const [otpSession, setOtpSession] = useState(null);
+  const [otpCode, setOtpCode] = useState('');
 
   useEffect(() => {
     setLoading(true);
     setError('');
     bookingApi
       .getTransaction(txRef)
-      .then((data) => setTx(data))
+      .then((data) => {
+        setTx(data);
+        if (data?.mobile_phone) {
+          setPhone(data.mobile_phone);
+        }
+      })
       .catch((err) => setError(err.response?.data?.message || 'Unable to load payment session'))
       .finally(() => setLoading(false));
   }, [txRef]);
+
+  const handleRequestOtp = async (e) => {
+    if (e) e.preventDefault();
+    setError('');
+    setNotice('');
+    setRequestingOtp(true);
+    try {
+      const res = await bookingApi.requestTelebirrOtp(txRef, phone);
+      setOtpSession(res);
+      setPhone(res.phone || phone);
+      setNotice(t('checkout.otpPromptSent', { phone: res.masked_phone }));
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not send Telebirr verification code');
+    } finally {
+      setRequestingOtp(false);
+    }
+  };
 
   const handleOutcome = async (action) => {
     setError('');
     setSubmitting(true);
     try {
-      const res = await bookingApi.verifyGateway(txRef, action);
+      const res = await bookingApi.verifyGateway(
+        txRef,
+        action,
+        action === 'paid' && isTelebirr ? otpCode.trim() : undefined
+      );
       setTx((prev) => ({
         ...prev,
         status: res.payment.status,
@@ -96,6 +128,7 @@ export default function CheckoutGateway() {
         </div>
 
         <div className="card-body">
+          {notice && <div className="alert alert-success">{notice}</div>}
           {error && <div className="alert alert-error">{error}</div>}
 
           <div
@@ -145,9 +178,12 @@ export default function CheckoutGateway() {
                 })}
               </strong>{' '}
               <code>{tx.transaction_ref}</code>
-              <div style={{ marginTop: 14 }}>
+              <div style={{ marginTop: 14, display: 'flex', flexWrap: 'wrap', gap: 10 }}>
                 <Link to="/my-bookings" className="btn btn-primary btn-sm">
                   {t('checkout.viewConfirmed')}
+                </Link>
+                <Link to={`/bookings/${tx.booking_id}/receipt`} className="btn btn-outline btn-sm">
+                  {t('receipt.btnLabel')}
                 </Link>
               </div>
             </div>
@@ -184,43 +220,141 @@ export default function CheckoutGateway() {
                 </div>
               )}
 
-              <div className="form-group">
-                <label className="form-label" htmlFor="gw-phone">
-                  {isTelebirr
-                    ? t('checkout.telebirrPhone')
-                    : t('checkout.channelAccount', { channel })}
-                </label>
-                <input
-                  id="gw-phone"
-                  className="form-control"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+251 911 000 000"
-                />
-              </div>
+              <form onSubmit={handleRequestOtp}>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="gw-phone">
+                    {isTelebirr
+                      ? t('checkout.telebirrPhone')
+                      : t('checkout.channelAccount', { channel })}
+                  </label>
+                  <input
+                    id="gw-phone"
+                    className="form-control"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+251911000000"
+                    required={isTelebirr}
+                  />
+                  {isTelebirr && (
+                    <small style={{ color: 'var(--muted)', display: 'block', marginTop: 5 }}>
+                      {t('checkout.phoneFormatHint')}
+                    </small>
+                  )}
+                </div>
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 18 }}>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{ flex: 1, minWidth: 200 }}
-                  disabled={submitting}
-                  onClick={() => handleOutcome('paid')}
-                >
-                  {submitting
-                    ? t('checkout.authorizing')
-                    : t('checkout.authorizePay', { amount: formatMoney(tx.amount) })}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  style={{ color: 'var(--danger)', borderColor: '#fecaca' }}
-                  disabled={submitting}
-                  onClick={() => handleOutcome('failed')}
-                >
-                  {t('checkout.cancelPayment')}
-                </button>
-              </div>
+                {isTelebirr && !otpSession && !tx.otp_requested && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 16 }}>
+                    <button
+                      type="submit"
+                      className="btn btn-primary"
+                      style={{ flex: 1, minWidth: 200 }}
+                      disabled={requestingOtp}
+                    >
+                      {requestingOtp ? t('checkout.sendingOtp') : t('checkout.sendOtpBtn')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      style={{ color: 'var(--danger)', borderColor: '#fecaca' }}
+                      disabled={submitting}
+                      onClick={() => handleOutcome('failed')}
+                    >
+                      {t('checkout.cancelPayment')}
+                    </button>
+                  </div>
+                )}
+              </form>
+
+              {isTelebirr && (otpSession || tx.otp_requested) && (
+                <div className="inline-panel" style={{ marginTop: 16 }}>
+                  {otpSession?.dev_otp && (
+                    <div
+                      style={{
+                        background: '#eff6ff',
+                        border: '1px solid #bfdbfe',
+                        color: '#1e3a8a',
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        marginBottom: 12,
+                        fontSize: '0.86rem',
+                      }}
+                    >
+                      {t('checkout.devOtpHint')} <strong>{otpSession.dev_otp}</strong>
+                    </div>
+                  )}
+
+                  <div className="form-group" style={{ marginBottom: 14 }}>
+                    <label className="form-label" htmlFor="gw-otp">
+                      {t('checkout.otpInputLabel')}
+                    </label>
+                    <input
+                      id="gw-otp"
+                      inputMode="numeric"
+                      maxLength={6}
+                      className="form-control"
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder={t('checkout.otpPlaceholder')}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ flex: 1, minWidth: 200 }}
+                      disabled={submitting || otpCode.length !== 6}
+                      onClick={() => handleOutcome('paid')}
+                    >
+                      {submitting
+                        ? t('checkout.authorizing')
+                        : t('checkout.confirmOtpPay', { amount: formatMoney(tx.amount) })}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      disabled={requestingOtp}
+                      onClick={handleRequestOtp}
+                    >
+                      {t('checkout.resendOtp')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      style={{ color: 'var(--danger)', borderColor: '#fecaca' }}
+                      disabled={submitting}
+                      onClick={() => handleOutcome('failed')}
+                    >
+                      {t('checkout.cancelPayment')}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!isTelebirr && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 18 }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ flex: 1, minWidth: 200 }}
+                    disabled={submitting}
+                    onClick={() => handleOutcome('paid')}
+                  >
+                    {submitting
+                      ? t('checkout.authorizing')
+                      : t('checkout.authorizePay', { amount: formatMoney(tx.amount) })}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    style={{ color: 'var(--danger)', borderColor: '#fecaca' }}
+                    disabled={submitting}
+                    onClick={() => handleOutcome('failed')}
+                  >
+                    {t('checkout.cancelPayment')}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

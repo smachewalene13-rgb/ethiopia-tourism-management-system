@@ -43,13 +43,45 @@ router.get(
 );
 
 router.post(
+  '/request-otp/:txRef',
+  verifyToken,
+  requireRole('tourist', 'admin'),
+  param('txRef').trim().notEmpty(),
+  body('phone').trim().notEmpty().withMessage('Telebirr phone number is required'),
+  validate,
+  controller.requestOtp
+);
+
+router.post(
   '/verify/:txRef',
   verifyToken,
   requireRole('tourist', 'admin'),
   param('txRef').trim().notEmpty(),
   body('action').optional().isIn(['paid', 'failed']),
+  body('otp_code').optional({ values: 'falsy' }).trim().isLength({ min: 6, max: 6 }),
   validate,
   controller.verify
+);
+
+router.post(
+  '/mobile-otp',
+  verifyToken,
+  requireRole('tourist'),
+  body('target_type').isIn(['hotel', 'transport']),
+  body('target_id').isInt({ min: 1 }),
+  body('phone').trim().notEmpty().withMessage('Telebirr phone number is required'),
+  validate,
+  controller.requestMobileChallenge
+);
+
+router.post(
+  '/mobile-verify',
+  verifyToken,
+  requireRole('tourist'),
+  body('challenge_id').isInt({ min: 1 }),
+  body('otp_code').trim().isLength({ min: 6, max: 6 }).withMessage('6-digit OTP code is required'),
+  validate,
+  controller.verifyMobileChallenge
 );
 
 router.post(

@@ -75,6 +75,7 @@ exports.notifyUser = async ({
   subject,
   message,
   channels = ['email', 'sms'],
+  phoneOverride,
   metadata = {},
 }) => {
   try {
@@ -86,6 +87,7 @@ exports.notifyUser = async ({
     if (!user) return [];
 
     const created = [];
+    const targetPhone = phoneOverride || user.phone;
 
     if (channels.includes('email') && user.email) {
       const deliveryStatus = await dispatchEmail(user.email, subject, message);
@@ -99,9 +101,10 @@ exports.notifyUser = async ({
       created.push(res.rows[0]);
     }
 
-    if (channels.includes('sms') && user.phone) {
+    if (channels.includes('sms') && targetPhone) {
       const smsText = `${subject}: ${message}`.slice(0, 320);
-      const deliveryStatus = await dispatchSms(user.phone, smsText);
+      const deliveryStatus = await dispatchSms(targetPhone, smsText);
+      const emailSent = channels.includes('email') && Boolean(user.email);
       const res = await db.query(
         `INSERT INTO notifications
            (user_id, channel, category, recipient, subject, message, delivery_status, is_read, metadata)
@@ -110,11 +113,11 @@ exports.notifyUser = async ({
         [
           user.id,
           category,
-          user.phone,
+          targetPhone,
           subject,
           smsText,
           deliveryStatus,
-          channels.includes('email') && Boolean(user.email),
+          emailSent,
           JSON.stringify(metadata),
         ]
       );

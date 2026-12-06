@@ -21,6 +21,21 @@ exports.verify = asyncHandler(async (req, res) => {
   res.json(result);
 });
 
+exports.requestOtp = asyncHandler(async (req, res) => {
+  const result = await paymentsService.requestTelebirrOtp(req.params.txRef, req.user, req.body);
+  res.json(result);
+});
+
+exports.requestMobileChallenge = asyncHandler(async (req, res) => {
+  const result = await paymentsService.requestMobileChallenge(req.user.id, req.body);
+  res.status(201).json(result);
+});
+
+exports.verifyMobileChallenge = asyncHandler(async (req, res) => {
+  const result = await paymentsService.verifyMobileChallenge(req.user.id, req.body);
+  res.json(result);
+});
+
 exports.webhook = asyncHandler(async (req, res) => {
   const signature = req.headers['chapa-signature'] || req.headers['x-chapa-signature'];
   const rawBody = JSON.stringify(req.body);

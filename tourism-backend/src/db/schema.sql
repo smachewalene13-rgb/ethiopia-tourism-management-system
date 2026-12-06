@@ -70,7 +70,25 @@ CREATE TABLE payments (
   method          VARCHAR(30) NOT NULL,
   status          payment_status NOT NULL DEFAULT 'pending',
   transaction_ref VARCHAR(100),
+  mobile_phone    VARCHAR(30),
+  otp_hash        TEXT,
+  otp_expires_at  TIMESTAMPTZ,
+  otp_attempts    INT NOT NULL DEFAULT 0,
+  otp_verified_at TIMESTAMPTZ,
   paid_at         TIMESTAMPTZ
+);
+
+CREATE TABLE telebirr_challenges (
+  id           SERIAL PRIMARY KEY,
+  user_id      INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  target_type  VARCHAR(20) NOT NULL CHECK (target_type IN ('hotel', 'transport')),
+  target_id    INT NOT NULL,
+  mobile_phone VARCHAR(30) NOT NULL,
+  otp_hash     TEXT NOT NULL,
+  expires_at   TIMESTAMPTZ NOT NULL,
+  attempts     INT NOT NULL DEFAULT 0,
+  verified_at  TIMESTAMPTZ,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE reviews (
