@@ -40,6 +40,16 @@ router.post(
   controller.login
 );
 
+router.post(
+  '/google',
+  authLimiter,
+  body('id_token').optional({ values: 'falsy' }).isString(),
+  body('email').optional({ values: 'falsy' }).isEmail().withMessage('Valid Google email is required'),
+  body('full_name').optional({ values: 'falsy' }).trim().isLength({ max: 120 }),
+  validate,
+  controller.googleSignIn
+);
+
 router.get('/me', verifyToken, controller.me);
 
 router.patch(

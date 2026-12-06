@@ -8,7 +8,9 @@ CREATE TABLE users (
   id            SERIAL PRIMARY KEY,
   full_name     VARCHAR(120) NOT NULL,
   email         VARCHAR(150) NOT NULL UNIQUE,
-  password_hash TEXT NOT NULL,
+  password_hash TEXT,
+  google_id     VARCHAR(120) UNIQUE,
+  auth_provider VARCHAR(20) NOT NULL DEFAULT 'local',
   phone         VARCHAR(30),
   role          user_role NOT NULL DEFAULT 'tourist',
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()

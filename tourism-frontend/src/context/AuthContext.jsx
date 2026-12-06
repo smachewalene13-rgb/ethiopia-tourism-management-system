@@ -53,6 +53,11 @@ export function AuthProvider({ children }) {
     return persistAuth(data);
   };
 
+  const loginWithGoogle = async (payload) => {
+    const data = await authApi.googleSignIn(payload);
+    return persistAuth(data);
+  };
+
   const updateUser = (nextUser) => {
     localStorage.setItem('user', JSON.stringify(nextUser));
     setUser(nextUser);
@@ -65,7 +70,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, updateUser }}>
+    <AuthContext.Provider value={{ user, loading, login, register, loginWithGoogle, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   );

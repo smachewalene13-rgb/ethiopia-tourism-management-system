@@ -1041,4 +1041,49 @@ describe('Tourism Management System API (Stage 11 Integration & Security Suite)'
       await db.query('DELETE FROM custom_tour_requests WHERE id = $1', [requestId]);
     }
   });
+
+  it('supports tourist Google Sign-In, prevents password login without password, and blocks admin OAuth', async () => {
+    const googleEmail = `google.tourist.${Date.now()}@gmail.com`;
+
+    try {
+      // 1. New Google tourist creates account + returns JWT
+      const gNew = await request('/auth/google', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: googleEmail,
+          full_name: 'Abebe Kebede',
+        }),
+      });
+      assert.equal(gNew.status, 200);
+      assert.ok(gNew.body.token);
+      assert.equal(gNew.body.user.role, 'tourist');
+      assert.equal(gNew.body.user.email, googleEmail);
+
+      // 2. Password login on passwordless Google user returns clear 401
+      const passFail = await request('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: googleEmail, password: 'Password123!' }),
+      });
+      assert.equal(passFail.status, 401);
+
+      // 3. Admin account blocked from Google Sign-In (403)
+      const adminDenied = await request('/auth/google', {
+        method: 'POST',
+        body: JSON.stringify({ email: 'sami@gmail.com', full_name: 'Sami Admin' }),
+      });
+      assert.equal(adminDenied.status, 403);
+
+      // 4. Existing tourist links google_id cleanly
+      const saraGoogle = await request('/auth/google', {
+        method: 'POST',
+        body: JSON.stringify({ email: 'sara@tourism.com', full_name: 'Sara Ahmed' }),
+      });
+      assert.equal(saraGoogle.status, 200);
+      assert.ok(saraGoogle.body.token);
+      assert.equal(saraGoogle.body.user.role, 'tourist');
+    } finally {
+      await db.query('DELETE FROM users WHERE email = $1', [googleEmail]);
+      await db.query("UPDATE users SET google_id = NULL WHERE email = 'sara@tourism.com'");
+    }
+  });
 });

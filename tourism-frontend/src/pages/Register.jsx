@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 
 export default function Register() {
   const { register } = useAuth();
@@ -119,6 +120,8 @@ export default function Register() {
               {loading ? t('auth.creatingAccount') : t('nav.register')}
             </button>
           </form>
+
+          <GoogleSignInButton onError={setError} />
 
           <p style={{ marginTop: 16, marginBottom: 0, fontSize: '0.9rem', color: 'var(--muted)' }}>
             {t('auth.alreadyAccount')}{' '}

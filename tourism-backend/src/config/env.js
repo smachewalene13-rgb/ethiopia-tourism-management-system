@@ -14,6 +14,7 @@ const env = {
   appPublicUrl: process.env.APP_PUBLIC_URL || 'http://localhost:5000',
   chapaSecretKey: process.env.CHAPA_SECRET_KEY || '',
   chapaWebhookSecret: process.env.CHAPA_WEBHOOK_SECRET || '',
+  googleClientId: process.env.GOOGLE_CLIENT_ID || '',
   smtpHost: process.env.SMTP_HOST || '',
   smtpPort: Number(process.env.SMTP_PORT) || 587,
   smtpSecure: process.env.SMTP_SECURE === 'true',

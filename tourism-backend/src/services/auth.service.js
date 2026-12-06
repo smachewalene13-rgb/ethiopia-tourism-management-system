@@ -52,8 +52,84 @@ exports.login = async ({ email, password }) => {
   const { rows } = await db.query('SELECT * FROM users WHERE email = $1', [normalizedEmail]);
   const user = rows[0];
 
-  if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+  if (!user) {
     throw new AppError('Invalid email or password', 401);
+  }
+  if (!user.password_hash) {
+    throw new AppError(
+      'This account uses Google Sign-In. Please continue with Google or reset your password.',
+      401
+    );
+  }
+  if (!(await bcrypt.compare(password, user.password_hash))) {
+    throw new AppError('Invalid email or password', 401);
+  }
+
+  const safeUser = sanitizeUser(user);
+  const token = signToken(safeUser);
+  return { token, user: safeUser };
+};
+
+exports.googleSignIn = async ({ id_token, email, full_name, google_sub }) => {
+  let verifiedEmail = '';
+  let verifiedName = '';
+  let verifiedSub = '';
+
+  if (id_token) {
+    const verifyRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(id_token)}`
+    );
+    const tokenData = await verifyRes.json().catch(() => ({}));
+    if (!verifyRes.ok || !tokenData.email || String(tokenData.email_verified) !== 'true') {
+      throw new AppError('Invalid or unverified Google token', 401);
+    }
+    if (env.googleClientId && tokenData.aud !== env.googleClientId) {
+      throw new AppError('Google token audience mismatch', 401);
+    }
+    verifiedEmail = String(tokenData.email).trim().toLowerCase();
+    verifiedName = String(tokenData.name || verifiedEmail.split('@')[0]).trim();
+    verifiedSub = String(tokenData.sub || verifiedEmail);
+  } else {
+    if (env.nodeEnv === 'production' || env.googleClientId) {
+      throw new AppError('Google id_token is required', 400);
+    }
+    if (!email || !String(email).includes('@')) {
+      throw new AppError('Valid Google email is required', 400);
+    }
+    verifiedEmail = String(email).trim().toLowerCase();
+    verifiedName = String(full_name || verifiedEmail.split('@')[0]).trim();
+    verifiedSub = `sandbox-${String(google_sub || verifiedEmail).trim()}`;
+  }
+
+  const { rows } = await db.query(
+    'SELECT * FROM users WHERE google_id = $1 OR email = $2 LIMIT 1',
+    [verifiedSub, verifiedEmail]
+  );
+  let user = rows[0];
+
+  if (user) {
+    if (user.role !== 'tourist') {
+      throw new AppError(
+        'Google Sign-In is enabled for tourist accounts only. Please sign in with email and password.',
+        403
+      );
+    }
+    if (!user.google_id) {
+      const updated = await db.query(
+        `UPDATE users SET google_id = $1 WHERE id = $2
+         RETURNING id, full_name, email, phone, role, created_at`,
+        [verifiedSub, user.id]
+      );
+      user = updated.rows[0];
+    }
+  } else {
+    const inserted = await db.query(
+      `INSERT INTO users (full_name, email, password_hash, google_id, auth_provider, role)
+       VALUES ($1, $2, NULL, $3, 'google', 'tourist')
+       RETURNING id, full_name, email, phone, role, created_at`,
+      [verifiedName, verifiedEmail, verifiedSub]
+    );
+    user = inserted.rows[0];
   }
 
   const safeUser = sanitizeUser(user);
@@ -126,6 +202,12 @@ exports.changePassword = async (userId, { current_password, new_password }) => {
   const user = rows[0];
   if (!user) {
     throw new AppError('User not found', 404);
+  }
+  if (!user.password_hash) {
+    throw new AppError(
+      'This account uses Google Sign-In and has no password yet. Use Forgot Password to set one.',
+      400
+    );
   }
 
   const matches = await bcrypt.compare(current_password, user.password_hash);
