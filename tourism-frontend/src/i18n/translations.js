@@ -495,6 +495,11 @@ export const translations = {
       lineTotalCol: 'Subtotal (ETB)',
       footerNote: 'Present this digital or printed itinerary during check-in.',
     },
+    upload: {
+      uploadFileBtn: 'Upload Photo',
+      uploadingBtn: 'Uploading...',
+      previewReady: 'Image ready',
+    },
   },
   am: {
     nav: {
@@ -989,6 +994,11 @@ export const translations = {
       unitPriceCol: 'የአንድ ሰው ዋጋ (ETB)',
       lineTotalCol: 'ጠቅላላ ዋጋ (ETB)',
       footerNote: 'በጉዞ መነሻ ወቅት ይህን ዲጂታል ወይም የታተመ ደረሰኝ ያሳዩ።',
+    },
+    upload: {
+      uploadFileBtn: 'ፎቶ ስቀል',
+      uploadingBtn: 'በመስቀል ላይ...',
+      previewReady: 'ምስሉ ዝግጁ ነው',
     },
   },
 };

@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -8,11 +10,14 @@ const db = require('./config/db');
 const errorHandler = require('./middleware/errorHandler');
 
 const app = express();
+const uploadsDir = path.resolve(__dirname, '../uploads');
+fs.mkdirSync(uploadsDir, { recursive: true });
 
 app.disable('x-powered-by');
-app.use(helmet());
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({ origin: env.clientUrl, credentials: false }));
 app.use(express.json({ limit: '100kb' }));
+app.use('/uploads', express.static(uploadsDir));
 
 if (env.nodeEnv !== 'test') {
   app.use(morgan('dev'));
@@ -55,6 +60,7 @@ app.use('/api/admin', require('./routes/admin.routes'));
 app.use('/api/hotels', require('./routes/hotels.routes'));
 app.use('/api/transport', require('./routes/transport.routes'));
 app.use('/api/notifications', require('./routes/notifications.routes'));
+app.use('/api/uploads', require('./routes/uploads.routes'));
 
 // 404 fallback for unmatched routes
 app.use((req, res) => {

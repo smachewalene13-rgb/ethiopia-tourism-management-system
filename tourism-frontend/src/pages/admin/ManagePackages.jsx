@@ -5,6 +5,7 @@ import { hotelApi } from '../../api/hotelApi';
 import { transportApi } from '../../api/transportApi';
 import { useLanguage } from '../../context/LanguageContext';
 import AdminTabs from '../../components/AdminTabs';
+import ImageUploadField from '../../components/ImageUploadField';
 import Loader from '../../components/Loader';
 import { formatDate, formatMoney, getTourismImage, handleImageFallback } from '../../utils/media';
 
@@ -626,18 +627,12 @@ export default function ManagePackages() {
                     placeholder="e.g. Tigray Highlands"
                   />
                 </div>
-                <div className="form-group">
-                  <label className="form-label" htmlFor="dest-img">
-                    Image URL
-                  </label>
-                  <input
-                    id="dest-img"
-                    className="form-control"
-                    value={destForm.image_url}
-                    onChange={(e) => setDestForm((d) => ({ ...d, image_url: e.target.value }))}
-                    placeholder="https://images.unsplash.com/..."
-                  />
-                </div>
+                <ImageUploadField
+                  id="dest-img"
+                  label="Photo (Upload or URL)"
+                  value={destForm.image_url}
+                  onChange={(url) => setDestForm((d) => ({ ...d, image_url: url }))}
+                />
               </div>
 
               <div className="form-group">
@@ -1036,18 +1031,12 @@ export default function ManagePackages() {
                   />
                 </div>
 
-                <div className="form-group">
-                  <label className="form-label" htmlFor="hotel-img-in">
-                    Image URL
-                  </label>
-                  <input
-                    id="hotel-img-in"
-                    className="form-control"
-                    value={hotelForm.image_url}
-                    onChange={(e) => setHotelForm((h) => ({ ...h, image_url: e.target.value }))}
-                    placeholder="https://images.unsplash.com/..."
-                  />
-                </div>
+                <ImageUploadField
+                  id="hotel-img-in"
+                  label="Photo (Upload or URL)"
+                  value={hotelForm.image_url}
+                  onChange={(url) => setHotelForm((h) => ({ ...h, image_url: url }))}
+                />
               </div>
 
               <div className="form-group">
@@ -1298,18 +1287,12 @@ export default function ManagePackages() {
                   />
                 </div>
 
-                <div className="form-group">
-                  <label className="form-label" htmlFor="route-img-in">
-                    Image URL
-                  </label>
-                  <input
-                    id="route-img-in"
-                    className="form-control"
-                    value={routeForm.image_url}
-                    onChange={(e) => setRouteForm((r) => ({ ...r, image_url: e.target.value }))}
-                    placeholder="https://images.unsplash.com/..."
-                  />
-                </div>
+                <ImageUploadField
+                  id="route-img-in"
+                  label="Photo (Upload or URL)"
+                  value={routeForm.image_url}
+                  onChange={(url) => setRouteForm((r) => ({ ...r, image_url: url }))}
+                />
               </div>
 
               <div className="form-group">

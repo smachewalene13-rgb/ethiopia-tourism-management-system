@@ -3,6 +3,7 @@ const { body, param, query } = require('express-validator');
 const controller = require('../controllers/transport.controller');
 const validate = require('../middleware/validate');
 const { verifyToken, requireRole } = require('../middleware/auth');
+const { imageUrlValidator } = require('../utils/imageValidator');
 
 const router = express.Router();
 
@@ -74,10 +75,7 @@ router.post(
   body('dropoff').trim().notEmpty().withMessage('dropoff is required'),
   body('price').isFloat({ min: 0 }).withMessage('price must be >= 0'),
   body('capacity').optional().isInt({ min: 1 }),
-  body('image_url')
-    .optional({ values: 'falsy' })
-    .trim()
-    .isURL({ protocols: ['http', 'https'], require_protocol: true }),
+  imageUrlValidator(),
   validate,
   controller.create
 );
@@ -91,10 +89,7 @@ router.put(
   body('title').optional().trim().notEmpty(),
   body('price').optional().isFloat({ min: 0 }),
   body('capacity').optional().isInt({ min: 1 }),
-  body('image_url')
-    .optional({ values: 'falsy' })
-    .trim()
-    .isURL({ protocols: ['http', 'https'], require_protocol: true }),
+  imageUrlValidator(),
   validate,
   controller.update
 );

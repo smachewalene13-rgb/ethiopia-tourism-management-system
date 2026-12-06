@@ -875,4 +875,78 @@ describe('Tourism Management System API (Stage 11 Integration & Security Suite)'
       await db.query('DELETE FROM transport_bookings WHERE id = $1', [tbBook.body.id]);
     }
   });
+
+  it('uploads admin images via multer, enforces RBAC/MIME, serves /uploads statically, and links /uploads URLs', async () => {
+    const fs = require('fs');
+    const path = require('path');
+
+    const rootBase = baseUrl.replace(/\/api$/, '');
+    const pngBytes = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex'
+    );
+
+    // 1. Tourist forbidden from uploading
+    const deniedForm = new FormData();
+    deniedForm.append('image', new Blob([pngBytes], { type: 'image/png' }), 'test.png');
+    const deniedRes = await fetch(`${baseUrl}/uploads/image`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${touristToken}` },
+      body: deniedForm,
+    });
+    assert.equal(deniedRes.status, 403);
+
+    // 2. Non-image MIME rejected (400)
+    const badForm = new FormData();
+    badForm.append('image', new Blob(['hello'], { type: 'text/plain' }), 'notes.txt');
+    const badRes = await fetch(`${baseUrl}/uploads/image`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: badForm,
+    });
+    assert.equal(badRes.status, 400);
+
+    // 3. Admin uploads valid PNG -> 201 + /uploads/<file>
+    const okForm = new FormData();
+    okForm.append('image', new Blob([pngBytes], { type: 'image/png' }), 'simien.png');
+    const upRes = await fetch(`${baseUrl}/uploads/image`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: okForm,
+    });
+    assert.equal(upRes.status, 201);
+    const upBody = await upRes.json();
+    assert.match(upBody.url, /^\/uploads\/.+\.png$/);
+
+    let createdDestId = null;
+    try {
+      // 4. Uploaded file is served statically under /uploads/<filename>
+      const staticRes = await fetch(`${rootBase}${upBody.url}`);
+      assert.equal(staticRes.status, 200);
+      assert.match(staticRes.headers.get('content-type') || '', /image\/png/i);
+
+      // 5. Destination creation accepts /uploads/<filename>
+      const destRes = await request('/destinations', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          name: 'Upload Test Highland',
+          country: 'Ethiopia',
+          region: 'Tigray',
+          image_url: upBody.url,
+        }),
+      });
+      assert.equal(destRes.status, 201);
+      createdDestId = destRes.body.id;
+      assert.equal(destRes.body.image_url, upBody.url);
+    } finally {
+      if (createdDestId) {
+        await db.query('DELETE FROM destinations WHERE id = $1', [createdDestId]);
+      }
+      const savedPath = path.resolve(__dirname, '../uploads', upBody.filename);
+      if (fs.existsSync(savedPath)) {
+        fs.unlinkSync(savedPath);
+      }
+    }
+  });
 });

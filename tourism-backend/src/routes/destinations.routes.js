@@ -3,6 +3,7 @@ const { body, param } = require('express-validator');
 const controller = require('../controllers/destinations.controller');
 const validate = require('../middleware/validate');
 const { verifyToken, requireRole } = require('../middleware/auth');
+const { imageUrlValidator } = require('../utils/imageValidator');
 
 const router = express.Router();
 
@@ -19,11 +20,7 @@ router.post(
   body('country').trim().notEmpty().withMessage('Country is required'),
   body('region').optional({ values: 'falsy' }).trim().isLength({ max: 80 }),
   body('description').optional({ values: 'falsy' }).trim(),
-  body('image_url')
-    .optional({ values: 'falsy' })
-    .trim()
-    .isURL({ protocols: ['http', 'https'], require_protocol: true })
-    .withMessage('image_url must be a valid http/https URL'),
+  imageUrlValidator(),
   validate,
   controller.create
 );
@@ -37,11 +34,7 @@ router.put(
   body('country').optional().trim().notEmpty().withMessage('Country cannot be empty'),
   body('region').optional({ values: 'falsy' }).trim().isLength({ max: 80 }),
   body('description').optional({ values: 'falsy' }).trim(),
-  body('image_url')
-    .optional({ values: 'falsy' })
-    .trim()
-    .isURL({ protocols: ['http', 'https'], require_protocol: true })
-    .withMessage('image_url must be a valid http/https URL'),
+  imageUrlValidator(),
   validate,
   controller.update
 );

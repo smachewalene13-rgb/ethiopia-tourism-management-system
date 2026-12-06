@@ -1,5 +1,7 @@
 node_modules/
 dist/
+uploads/
+tourism-backend/uploads/
 .env
 .env.*
 !.env.example

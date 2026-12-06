@@ -32,7 +32,13 @@ export const HOTEL_STAY_GALLERY = [
 
 export function getTourismImage(url, seedIndex = 0) {
   if (url && typeof url === 'string' && url.trim().length > 0) {
-    return url;
+    const trimmed = url.trim();
+    if (trimmed.startsWith('/uploads/')) {
+      const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+      const backendOrigin = apiBase.replace(/\/api\/?$/, '');
+      return `${backendOrigin}${trimmed}`;
+    }
+    return trimmed;
   }
   return FALLBACK_TOURISM_IMAGES[Math.abs(Number(seedIndex) || 0) % FALLBACK_TOURISM_IMAGES.length];
 }

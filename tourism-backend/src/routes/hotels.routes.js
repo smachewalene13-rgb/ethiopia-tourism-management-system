@@ -3,6 +3,7 @@ const { body, param, query } = require('express-validator');
 const controller = require('../controllers/hotels.controller');
 const validate = require('../middleware/validate');
 const { verifyToken, requireRole } = require('../middleware/auth');
+const { imageUrlValidator } = require('../utils/imageValidator');
 
 const router = express.Router();
 
@@ -85,11 +86,7 @@ router.post(
   body('price_per_night').isFloat({ min: 0 }).withMessage('price_per_night must be >= 0'),
   body('star_rating').optional().isInt({ min: 1, max: 5 }),
   body('total_rooms').optional().isInt({ min: 0 }),
-  body('image_url')
-    .optional({ values: 'falsy' })
-    .trim()
-    .isURL({ protocols: ['http', 'https'], require_protocol: true })
-    .withMessage('image_url must be a valid http/https URL'),
+  imageUrlValidator(),
   validate,
   controller.create
 );
@@ -104,10 +101,7 @@ router.put(
   body('price_per_night').optional().isFloat({ min: 0 }),
   body('star_rating').optional().isInt({ min: 1, max: 5 }),
   body('total_rooms').optional().isInt({ min: 0 }),
-  body('image_url')
-    .optional({ values: 'falsy' })
-    .trim()
-    .isURL({ protocols: ['http', 'https'], require_protocol: true }),
+  imageUrlValidator(),
   validate,
   controller.update
 );
