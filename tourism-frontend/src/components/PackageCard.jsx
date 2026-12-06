@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
+import WishlistButton from './WishlistButton';
 import { formatDate, formatMoney, getTourismImage, handleImageFallback } from '../utils/media';
 
 export default function PackageCard({ pkg }) {
@@ -19,7 +20,10 @@ export default function PackageCard({ pkg }) {
           <span className="glass-badge">
             {pkg.destination_name}, {pkg.destination_country}
           </span>
-          <span className="badge badge-teal">{tStatus(pkg.difficulty || 'easy')}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span className="badge badge-teal">{tStatus(pkg.difficulty || 'easy')}</span>
+            <WishlistButton itemType="package" itemId={pkg.id} />
+          </div>
         </div>
       </div>
 

@@ -61,6 +61,8 @@ app.use('/api/hotels', require('./routes/hotels.routes'));
 app.use('/api/transport', require('./routes/transport.routes'));
 app.use('/api/notifications', require('./routes/notifications.routes'));
 app.use('/api/uploads', require('./routes/uploads.routes'));
+app.use('/api/wishlist', require('./routes/wishlist.routes'));
+app.use('/api/custom-requests', require('./routes/customRequests.routes'));
 
 // 404 fallback for unmatched routes
 app.use((req, res) => {

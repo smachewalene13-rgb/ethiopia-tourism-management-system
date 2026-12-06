@@ -4,6 +4,7 @@ import { hotelApi } from '../api/hotelApi';
 import { packageApi } from '../api/packageApi';
 import { useLanguage } from '../context/LanguageContext';
 import Loader from '../components/Loader';
+import WishlistButton from '../components/WishlistButton';
 import { formatMoney, getTourismImage, handleImageFallback } from '../utils/media';
 
 export default function Hotels() {
@@ -162,7 +163,10 @@ export default function Hotels() {
                 />
                 <div className="card-media-badges">
                   <span className="glass-badge">{h.destination_name}</span>
-                  <span className="badge badge-teal">{'★'.repeat(h.star_rating)}</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span className="badge badge-teal">{'★'.repeat(h.star_rating)}</span>
+                    <WishlistButton itemType="hotel" itemId={h.id} />
+                  </div>
                 </div>
               </div>
 

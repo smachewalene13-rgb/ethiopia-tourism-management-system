@@ -13,6 +13,7 @@ import Destinations from './pages/Destinations';
 import Hotels from './pages/Hotels';
 import HotelDetails from './pages/HotelDetails';
 import Transport from './pages/Transport';
+import CustomTripsWishlist from './pages/CustomTripsWishlist';
 import PackageDetails from './pages/PackageDetails';
 import MyBookings from './pages/MyBookings';
 import BookingReceipt from './pages/BookingReceipt';
@@ -38,6 +39,7 @@ export default function App() {
           <Route path="/hotels" element={<Hotels />} />
           <Route path="/hotels/:id" element={<HotelDetails />} />
           <Route path="/transport" element={<Transport />} />
+          <Route path="/custom-trips" element={<CustomTripsWishlist />} />
           <Route path="/packages/:id" element={<PackageDetails />} />
 
           <Route

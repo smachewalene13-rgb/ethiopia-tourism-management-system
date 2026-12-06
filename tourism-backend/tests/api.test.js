@@ -949,4 +949,96 @@ describe('Tourism Management System API (Stage 11 Integration & Security Suite)'
       }
     }
   });
+
+  it('supports tourist wishlist toggle/list/remove and custom private tour quote workflow', async () => {
+    // 1. Toggle package #1 and hotel #1 onto Sara wishlist
+    const togglePkg = await request('/wishlist/toggle', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${touristToken}` },
+      body: JSON.stringify({ item_type: 'package', item_id: 1 }),
+    });
+    assert.equal(togglePkg.status, 200);
+    assert.equal(togglePkg.body.saved, true);
+
+    const toggleHotel = await request('/wishlist/toggle', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${touristToken}` },
+      body: JSON.stringify({ item_type: 'hotel', item_id: 1 }),
+    });
+    assert.equal(toggleHotel.status, 200);
+    assert.equal(toggleHotel.body.saved, true);
+
+    const myWish = await request('/wishlist/my', {
+      headers: { Authorization: `Bearer ${touristToken}` },
+    });
+    assert.equal(myWish.status, 200);
+    assert.ok(myWish.body.ids.package.includes(1));
+    assert.ok(myWish.body.ids.hotel.includes(1));
+
+    // Toggle package #1 off and remove hotel #1 cleanly
+    const untogglePkg = await request('/wishlist/toggle', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${touristToken}` },
+      body: JSON.stringify({ item_type: 'package', item_id: 1 }),
+    });
+    assert.equal(untogglePkg.body.saved, false);
+
+    const delHotel = await request('/wishlist/hotel/1', {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${touristToken}` },
+    });
+    assert.equal(delHotel.status, 200);
+
+    // 2. Custom Private Tour Request -> Admin Quote -> Tourist Accept
+    const startDate = new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10);
+    const reqCreate = await request('/custom-requests', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${touristToken}` },
+      body: JSON.stringify({
+        destination_id: 1,
+        title: 'Private 6-Day Lalibela & Gondar Expedition',
+        preferred_start: startDate,
+        duration_days: 6,
+        guests: 4,
+        budget_etb: 95000,
+        interests: 'Cultural Heritage, Photography',
+        notes: 'Need an Amharic and English guide with private 4x4.',
+      }),
+    });
+    assert.equal(reqCreate.status, 201);
+    const requestId = reqCreate.body.id;
+
+    try {
+      // Tourist forbidden from admin list
+      const deniedAdminList = await request('/custom-requests', {
+        headers: { Authorization: `Bearer ${touristToken}` },
+      });
+      assert.equal(deniedAdminList.status, 403);
+
+      // Admin sends custom quote
+      const adminQuote = await request(`/custom-requests/${requestId}/respond`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          status: 'quoted',
+          admin_quote_etb: 92000,
+          admin_response: 'Includes Land Cruiser, eco-lodge stays, and senior historian guide.',
+        }),
+      });
+      assert.equal(adminQuote.status, 200);
+      assert.equal(adminQuote.body.status, 'quoted');
+      assert.equal(Number(adminQuote.body.admin_quote_etb), 92000);
+
+      // Tourist accepts the quote
+      const decideRes = await request(`/custom-requests/${requestId}/decide`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${touristToken}` },
+        body: JSON.stringify({ action: 'accepted' }),
+      });
+      assert.equal(decideRes.status, 200);
+      assert.equal(decideRes.body.status, 'accepted');
+    } finally {
+      await db.query('DELETE FROM custom_tour_requests WHERE id = $1', [requestId]);
+    }
+  });
 });

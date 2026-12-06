@@ -98,6 +98,13 @@ export default function Navbar() {
             >
               {t('nav.transport')}
             </NavLink>
+            <NavLink
+              to="/custom-trips"
+              className={({ isActive }) => `travivu-nav-link ${isActive ? 'active' : ''}`}
+              onClick={() => setMenuOpen(false)}
+            >
+              {t('nav.customTrips')}
+            </NavLink>
             <button
               type="button"
               className="travivu-nav-link travivu-nav-btn"

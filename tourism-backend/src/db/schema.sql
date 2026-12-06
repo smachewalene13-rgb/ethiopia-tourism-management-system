@@ -181,6 +181,34 @@ CREATE TABLE notifications (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE TABLE wishlist_items (
+  id         SERIAL PRIMARY KEY,
+  user_id    INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  item_type  VARCHAR(20) NOT NULL CHECK (item_type IN ('package', 'hotel')),
+  item_id    INT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (user_id, item_type, item_id)
+);
+
+CREATE TABLE custom_tour_requests (
+  id              SERIAL PRIMARY KEY,
+  user_id         INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  destination_id  INT REFERENCES destinations(id) ON DELETE SET NULL,
+  title           VARCHAR(180) NOT NULL,
+  preferred_start DATE NOT NULL,
+  duration_days   INT NOT NULL CHECK (duration_days > 0),
+  guests          INT NOT NULL CHECK (guests > 0),
+  budget_etb      NUMERIC(12,2) NOT NULL CHECK (budget_etb >= 0),
+  interests       TEXT,
+  notes           TEXT,
+  status          VARCHAR(20) NOT NULL DEFAULT 'submitted'
+                  CHECK (status IN ('submitted', 'reviewing', 'quoted', 'accepted', 'declined')),
+  admin_quote_etb NUMERIC(12,2),
+  admin_response  TEXT,
+  responded_at    TIMESTAMPTZ,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE INDEX idx_packages_destination ON tour_packages(destination_id);
 CREATE INDEX idx_schedules_package ON tour_schedules(package_id, start_date);
 CREATE INDEX idx_bookings_user ON bookings(user_id);
@@ -193,3 +221,5 @@ CREATE INDEX idx_transport_destination ON transport_routes(destination_id);
 CREATE INDEX idx_transport_bookings_user ON transport_bookings(user_id);
 CREATE INDEX idx_transport_bookings_route_date ON transport_bookings(route_id, travel_date);
 CREATE INDEX idx_notifications_user_read ON notifications(user_id, is_read, created_at DESC);
+CREATE INDEX idx_wishlist_user ON wishlist_items(user_id, item_type);
+CREATE INDEX idx_custom_requests_user ON custom_tour_requests(user_id, created_at DESC);

@@ -4,6 +4,7 @@ import { adminApi } from '../../api/adminApi';
 import { bookingApi } from '../../api/bookingApi';
 import { hotelApi } from '../../api/hotelApi';
 import { transportApi } from '../../api/transportApi';
+import { customTripApi } from '../../api/customTripApi';
 import { useLanguage } from '../../context/LanguageContext';
 import AdminTabs from '../../components/AdminTabs';
 import Loader from '../../components/Loader';
@@ -15,6 +16,8 @@ export default function ManageBookings() {
   const [bookings, setBookings] = useState([]);
   const [hotelBookings, setHotelBookings] = useState([]);
   const [transportBookings, setTransportBookings] = useState([]);
+  const [customRequests, setCustomRequests] = useState([]);
+  const [quoteForms, setQuoteForms] = useState({});
   const [statusFilter, setStatusFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -28,14 +31,16 @@ export default function ManageBookings() {
     setLoading(true);
     setError('');
     try {
-      const [tourData, hotelData, transportData] = await Promise.all([
+      const [tourData, hotelData, transportData, customData] = await Promise.all([
         adminApi.getAllBookings(),
         hotelApi.getAllBookings(),
         transportApi.getAllBookings(),
+        customTripApi.getAllCustomRequests(),
       ]);
       setBookings(tourData);
       setHotelBookings(hotelData);
       setTransportBookings(transportData);
+      setCustomRequests(customData);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load bookings');
     } finally {
@@ -68,6 +73,26 @@ export default function ManageBookings() {
       await loadBookings();
     } catch (err) {
       setError(err.response?.data?.message || 'Transfer status update failed');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRespondCustomRequest = async (reqItem) => {
+    setError('');
+    setNotice('');
+    setBusyId(`c-${reqItem.id}`);
+    const draft = quoteForms[reqItem.id] || {};
+    try {
+      await customTripApi.respondCustomRequest(reqItem.id, {
+        status: draft.status || 'quoted',
+        admin_quote_etb: draft.quote !== undefined ? draft.quote : reqItem.budget_etb,
+        admin_response: draft.response || '',
+      });
+      setNotice(`Custom request #${reqItem.id} updated cleanly.`);
+      await loadBookings();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not update custom request');
     } finally {
       setBusyId(null);
     }
@@ -250,6 +275,13 @@ export default function ManageBookings() {
           onClick={() => setSectionTab('transport')}
         >
           {t('transport.adminTransfersTab', { count: transportBookings.length })}
+        </button>
+        <button
+          type="button"
+          className={`pill-btn ${sectionTab === 'custom' ? 'active' : ''}`}
+          onClick={() => setSectionTab('custom')}
+        >
+          {t('admin.customRequestsTab', { count: customRequests.length })}
         </button>
       </div>
 
@@ -592,6 +624,144 @@ export default function ManageBookings() {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {sectionTab === 'custom' && (
+        <div style={{ display: 'grid', gap: 16 }}>
+          {customRequests.length === 0 ? (
+            <div className="card">
+              <div className="card-body" style={{ textAlign: 'center', color: 'var(--muted)', padding: 32 }}>
+                {t('customTrips.noRequestsYet')}
+              </div>
+            </div>
+          ) : (
+            customRequests.map((cr) => {
+              const draft = quoteForms[cr.id] || {
+                status: cr.status === 'submitted' ? 'quoted' : cr.status,
+                quote: cr.admin_quote_etb ?? cr.budget_etb,
+                response: cr.admin_response || '',
+              };
+              return (
+                <article key={cr.id} className="card">
+                  <div className="card-body">
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        flexWrap: 'wrap',
+                        gap: 12,
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--teal)' }}>
+                          #{cr.id} &bull; {cr.tourist_name} ({cr.tourist_email})
+                        </div>
+                        <h3 style={{ margin: '4px 0', color: 'var(--navy)' }}>{cr.title}</h3>
+                        <div className="meta-row" style={{ margin: '6px 0 0' }}>
+                          <span>{cr.destination_name || t('customTrips.flexibleDest')}</span>
+                          <span>&bull; {formatDate(cr.preferred_start)}</span>
+                          <span>
+                            &bull; {cr.duration_days} {t('common.days')}
+                          </span>
+                          <span>
+                            &bull; {cr.guests} {t('common.guests')}
+                          </span>
+                          <span>
+                            &bull; {t('customTrips.targetBudget')}: {formatMoney(cr.budget_etb)}
+                          </span>
+                        </div>
+                        {(cr.interests || cr.notes) && (
+                          <p style={{ margin: '8px 0 0', fontSize: '0.86rem', color: 'var(--muted)' }}>
+                            {cr.interests ? `${cr.interests} — ` : ''}
+                            {cr.notes}
+                          </p>
+                        )}
+                      </div>
+
+                      <span className="badge badge-teal">{tStatus(cr.status)}</span>
+                    </div>
+
+                    <div className="inline-panel" style={{ marginTop: 14 }}>
+                      <div className="grid grid-3" style={{ gap: 10 }}>
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label" htmlFor={`cr-st-${cr.id}`}>
+                            {t('common.status')}
+                          </label>
+                          <select
+                            id={`cr-st-${cr.id}`}
+                            className="form-control"
+                            value={draft.status}
+                            onChange={(e) =>
+                              setQuoteForms((prev) => ({
+                                ...prev,
+                                [cr.id]: { ...draft, status: e.target.value },
+                              }))
+                            }
+                          >
+                            <option value="reviewing">{tStatus('reviewing')}</option>
+                            <option value="quoted">{tStatus('quoted')}</option>
+                            <option value="accepted">{tStatus('accepted')}</option>
+                            <option value="declined">{tStatus('declined')}</option>
+                          </select>
+                        </div>
+
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label" htmlFor={`cr-q-${cr.id}`}>
+                            Quote (ETB)
+                          </label>
+                          <input
+                            id={`cr-q-${cr.id}`}
+                            type="number"
+                            min="0"
+                            step="100"
+                            className="form-control"
+                            value={draft.quote}
+                            onChange={(e) =>
+                              setQuoteForms((prev) => ({
+                                ...prev,
+                                [cr.id]: { ...draft, quote: e.target.value },
+                              }))
+                            }
+                          />
+                        </div>
+
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label" htmlFor={`cr-r-${cr.id}`}>
+                            {t('customTrips.adminReplyLabel')}
+                          </label>
+                          <input
+                            id={`cr-r-${cr.id}`}
+                            className="form-control"
+                            value={draft.response}
+                            onChange={(e) =>
+                              setQuoteForms((prev) => ({
+                                ...prev,
+                                [cr.id]: { ...draft, response: e.target.value },
+                              }))
+                            }
+                            placeholder="Includes private 4x4, guide, and eco-lodges."
+                          />
+                        </div>
+                      </div>
+
+                      <div style={{ marginTop: 10 }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={busyId === `c-${cr.id}`}
+                          onClick={() => handleRespondCustomRequest(cr)}
+                        >
+                          {t('customTrips.sendQuoteBtn')}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })
+          )}
         </div>
       )}
     </div>

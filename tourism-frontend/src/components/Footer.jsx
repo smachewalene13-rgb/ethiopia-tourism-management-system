@@ -66,6 +66,9 @@ export default function Footer() {
                 <Link to="/transport">{t('nav.transport')}</Link>
               </li>
               <li>
+                <Link to="/custom-trips">{t('nav.customTrips')}</Link>
+              </li>
+              <li>
                 <button type="button" onClick={() => scrollToSection('why-us')}>
                   {t('nav.whyUs')}
                 </button>
